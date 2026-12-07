@@ -129,7 +129,14 @@ async function main() {
     console.log(message);
     return;
   }
-  await runApp(executable, [`--user-data-dir=${join(profile, "user-data")}`, "--enable-automation"], {
+  // GPU-less Linux runners need software compositing for the first capture,
+  // matching Desktop's packaged AppImage smoke.
+  const args = [
+    `--user-data-dir=${join(profile, "user-data")}`,
+    "--enable-automation",
+    ...(process.platform === "linux" ? ["--disable-gpu"] : []),
+  ];
+  await runApp(executable, args, {
     cwd: profile, env, logPath: join(artifacts, "electron.log"),
   });
   const report = JSON.parse(await readFile(env.HAPPY_DESKTOP_SMOKE_REPORT, "utf8"));
