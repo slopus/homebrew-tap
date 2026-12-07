@@ -18,14 +18,13 @@ permissions:
 
 jobs:
   cask:
-    name: Install and boot (${{ matrix.runner }}, ${{ matrix.launch }})
+    name: Install and boot (${{ matrix.runner }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         runner: [macos-15, macos-15-intel]
-        launch: [swiftshader, compositing]
     steps:
       # This action checks out the workflow SHA into Homebrew's tap directory.
       # Download the candidate AFTER setup, which replaces the workspace.
@@ -85,13 +84,24 @@ jobs:
           brew info --json=v2 --cask slopus/tap/happy > artifacts/cask-info.json
           cp Casks/happy.rb artifacts/tested-cask.rb
           node --input-type=module -e 'import fs from "node:fs"; const c=JSON.parse(fs.readFileSync("artifacts/cask-info.json")).casks[0]; fs.appendFileSync(process.env.GITHUB_ENV, "HAPPY_CASK_VERSION=" + c.version + "\n");'
+      - name: Prepare unlocked smoke keychain
+        if: steps.platform.outputs.enabled == 'true' && runner.os == 'macOS'
+        shell: bash
+        run: |
+          original_keychain=$(security default-keychain -d user | sed 's/^[[:space:]]*"//; s/"[[:space:]]*$//')
+          smoke_keychain="$RUNNER_TEMP/happy-cask-smoke.keychain-db"
+          echo "HAPPY_CASK_ORIGINAL_KEYCHAIN=$original_keychain" >> "$GITHUB_ENV"
+          echo "HAPPY_CASK_SMOKE_KEYCHAIN=$smoke_keychain" >> "$GITHUB_ENV"
+          security create-keychain -p "" "$smoke_keychain"
+          security default-keychain -d user -s "$smoke_keychain"
+          security unlock-keychain -p "" "$smoke_keychain"
+          security set-keychain-settings "$smoke_keychain"
       - name: Verify installed app and capture hidden welcome screen
         if: steps.platform.outputs.enabled == 'true'
         shell: bash
         env:
           # Never enabled in the reusable candidate publication gate.
           HAPPY_CASK_LEGACY_BASELINE: ${{ !inputs.candidate && '1' || '0' }}
-          HAPPY_CASK_MAC_EXPERIMENT: ${{ matrix.launch }}
         run: |
           if [[ "$HAPPY_CASK_VERSION" == 0.0.102 && "$HAPPY_CASK_LEGACY_BASELINE" == 1 ]]; then
             echo 'Legacy 0.0.102 install/identity baseline only: this pin predates packaged smoke reports. Latest candidate jobs require full launch checks before publication.' >> "$GITHUB_STEP_SUMMARY"
@@ -101,6 +111,14 @@ jobs:
           else
             npm run smoke
           fi
+      - name: Restore runner keychain
+        if: always() && runner.os == 'macOS' && env.HAPPY_CASK_SMOKE_KEYCHAIN != ''
+        shell: bash
+        run: |
+          security default-keychain -d user -s "$HAPPY_CASK_ORIGINAL_KEYCHAIN"
+          if [[ -f "$HAPPY_CASK_SMOKE_KEYCHAIN" ]]; then
+            security delete-keychain "$HAPPY_CASK_SMOKE_KEYCHAIN"
+          fi
       - name: Uninstall without removing user data
         if: steps.platform.outputs.enabled == 'true' && success()
         run: brew uninstall --cask slopus/tap/happy
@@ -108,7 +126,7 @@ jobs:
         if: always() && steps.platform.outputs.enabled == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: happy-cask-${{ matrix.runner }}-${{ matrix.launch }}
+          name: happy-cask-${{ matrix.runner }}
           path: artifacts/
           if-no-files-found: error
           retention-days: 30

@@ -39,14 +39,6 @@ export async function runApp(executable, args, options) {
     }
   };
   const closed = new Promise((resolve) => child.once("close", resolve));
-  const diagnosticTimer = options.samplePath ? setTimeout(async () => {
-    await writeFile(`${options.samplePath}.processes`, execFileSync("ps", ["-axo", "pid,ppid,comm"], { encoding: "utf8" }));
-    try {
-      execFileSync("sudo", ["sample", String(child.pid), "3", "-file", options.samplePath], { timeout: 15_000 });
-    } catch (error) {
-      await writeFile(`${options.samplePath}.error`, String(error));
-    }
-  }, 30_000) : undefined;
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
@@ -67,7 +59,6 @@ export async function runApp(executable, args, options) {
     assert.equal(exitCode, 0, `Packaged app exited ${exitCode}; see ${options.logPath}.`);
   } finally {
     clearTimeout(timer);
-    clearTimeout(diagnosticTimer);
     let drainTimer;
     await Promise.race([
       closed.then(() => { lifecycle.pipesClosed = true; }),
@@ -140,22 +131,13 @@ async function main() {
   }
   // GPU-less Linux runners need software compositing for the first capture,
   // matching Desktop's packaged AppImage smoke.
-  const macVariants = {
-    swiftshader: { args: ["--disable-gpu", "--use-angle=swiftshader"], timeout: 120_000 },
-    compositing: { args: ["--disable-gpu-compositing"], timeout: 120_000 },
-  };
-  const macVariant = process.platform === "darwin" ? macVariants[process.env.HAPPY_CASK_MAC_EXPERIMENT] : undefined;
-  if (process.platform === "darwin" && !macVariant) throw new Error("Select a macOS experiment variant.");
   const args = [
     `--user-data-dir=${join(profile, "user-data")}`,
     "--enable-automation",
     ...(process.platform === "linux" ? ["--disable-gpu"] : []),
-    ...(macVariant?.args ?? []),
   ];
   await runApp(executable, args, {
     cwd: profile, env, logPath: join(artifacts, "electron.log"),
-    timeout: macVariant?.timeout ?? 120_000,
-    ...(process.platform === "darwin" ? { samplePath: join(artifacts, "main-sample.txt") } : {}),
   });
   const report = JSON.parse(await readFile(env.HAPPY_DESKTOP_SMOKE_REPORT, "utf8"));
   assertSmokeReport(report);
