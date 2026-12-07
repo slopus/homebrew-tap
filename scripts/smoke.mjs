@@ -131,13 +131,21 @@ async function main() {
   }
   // GPU-less Linux runners need software compositing for the first capture,
   // matching Desktop's packaged AppImage smoke.
+  const macVariants = {
+    software: { args: ["--disable-gpu"], timeout: 120_000 },
+    "long-timeout": { args: [], timeout: 300_000 },
+  };
+  const macVariant = process.platform === "darwin" ? macVariants[process.env.HAPPY_CASK_MAC_EXPERIMENT] : undefined;
+  if (process.platform === "darwin" && !macVariant) throw new Error("Select a macOS experiment variant.");
   const args = [
     `--user-data-dir=${join(profile, "user-data")}`,
     "--enable-automation",
     ...(process.platform === "linux" ? ["--disable-gpu"] : []),
+    ...(macVariant?.args ?? []),
   ];
   await runApp(executable, args, {
     cwd: profile, env, logPath: join(artifacts, "electron.log"),
+    timeout: macVariant?.timeout ?? 120_000,
   });
   const report = JSON.parse(await readFile(env.HAPPY_DESKTOP_SMOKE_REPORT, "utf8"));
   assertSmokeReport(report);

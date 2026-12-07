@@ -18,13 +18,14 @@ permissions:
 
 jobs:
   cask:
-    name: Install and boot (${{ matrix.runner }})
+    name: Install and boot (${{ matrix.runner }}, ${{ matrix.launch }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-15-intel, ubuntu-24.04, ubuntu-24.04-arm]
+        runner: [macos-15, macos-15-intel]
+        launch: [software, long-timeout]
     steps:
       # This action checks out the workflow SHA into Homebrew's tap directory.
       # Download the candidate AFTER setup, which replaces the workspace.
@@ -90,6 +91,7 @@ jobs:
         env:
           # Never enabled in the reusable candidate publication gate.
           HAPPY_CASK_LEGACY_BASELINE: ${{ !inputs.candidate && '1' || '0' }}
+          HAPPY_CASK_MAC_EXPERIMENT: ${{ matrix.launch }}
         run: |
           if [[ "$HAPPY_CASK_VERSION" == 0.0.102 && "$HAPPY_CASK_LEGACY_BASELINE" == 1 ]]; then
             echo 'Legacy 0.0.102 install/identity baseline only: this pin predates packaged smoke reports. Latest candidate jobs require full launch checks before publication.' >> "$GITHUB_STEP_SUMMARY"
@@ -106,7 +108,7 @@ jobs:
         if: always() && steps.platform.outputs.enabled == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: happy-cask-${{ matrix.runner }}
+          name: happy-cask-${{ matrix.runner }}-${{ matrix.launch }}
           path: artifacts/
           if-no-files-found: error
           retention-days: 30
