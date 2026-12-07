@@ -25,7 +25,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [macos-15, macos-15-intel]
-        launch: [software, long-timeout]
+        launch: [swiftshader, compositing]
     steps:
       # This action checks out the workflow SHA into Homebrew's tap directory.
       # Download the candidate AFTER setup, which replaces the workspace.
