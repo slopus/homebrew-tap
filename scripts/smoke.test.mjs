@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { assertSmokeReport, runApp } from "./smoke.mjs";
+import { assertSmokeReport, macLoginKeychainPrepare, runApp } from "./smoke.mjs";
 
 function report() {
   return {
@@ -47,5 +48,48 @@ test("launcher retains output and records nonzero exits, timeouts, and inherited
     await assert.rejects(runApp(join(root, "missing"), [], options), /ENOENT/);
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("an isolated macOS HOME gets its own unlocked login keychain", () => {
+  const home = "/tmp/isolated-home";
+  const keychain = `${home}/Library/Keychains/login.keychain-db`;
+  const calls = [];
+  let resolved = '    "/Users/runner/Library/Keychains/login.keychain-db"\n';
+  const run = (file, args, options) => {
+    calls.push({ file, args, home: options.env.HOME });
+    if (args[0] === "default-keychain" && args.includes("-s")) resolved = `    "${keychain}"\n`;
+    return args[0] === "default-keychain" ? resolved : "";
+  };
+  assert.equal(macLoginKeychainPrepare(home, run), keychain);
+  assert.ok(calls.every((call) => call.file === "security" && call.home === home));
+  assert.deepEqual(calls.map((call) => call.args), [
+    ["create-keychain", "-p", "", keychain],
+    ["unlock-keychain", "-p", "", keychain],
+    ["set-keychain-settings", keychain],
+    ["default-keychain", "-d", "user"],
+    ["default-keychain", "-d", "user", "-s", keychain],
+    ["default-keychain", "-d", "user"],
+  ]);
+  assert.throws(() => macLoginKeychainPrepare(home, () => '"/elsewhere.keychain-db"'), /own login keychain/);
+});
+
+// What the app's safeStorage does before its first window: find or add a
+// generic password in the default keychain, which `~` resolves from HOME.
+test("the app's keychain key can be kept under the isolated HOME", { skip: process.platform !== "darwin" }, async () => {
+  const home = await mkdtemp(join(tmpdir(), "happy-keychain-test-"));
+  const security = (...args) => execFileSync("security", args, {
+    env: { ...process.env, HOME: home }, encoding: "utf8", timeout: 10_000, stdio: ["ignore", "pipe", "pipe"],
+  });
+  const add = () => security("add-generic-password", "-s", "Happy Safe Storage", "-a", "Happy", "-w", "smoke");
+  try {
+    // Without its own keychain the add fails or waits on a prompt.
+    assert.throws(add);
+    const keychain = macLoginKeychainPrepare(home);
+    add();
+    assert.match(security("find-generic-password", "-s", "Happy Safe Storage", "-a", "Happy"), new RegExp(keychain.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  } finally {
+    try { execFileSync("security", ["delete-keychain", join(home, "Library", "Keychains", "login.keychain-db")], { env: { ...process.env, HOME: home }, stdio: "ignore" }); } catch {}
+    await rm(home, { recursive: true, force: true });
   }
 });
