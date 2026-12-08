@@ -26,6 +26,25 @@ export function assertSmokeReport(report, platform = process.platform, arch = pr
   }
 }
 
+// Every Mac account has an unlocked login keychain at ~/Library/Keychains, and
+// the Keychain resolves `~` from HOME. The packaged app reads its safeStorage
+// key from the default keychain before its first window, so an isolated HOME
+// without one leaves it waiting on a keychain prompt nobody can answer.
+export function macLoginKeychainPrepare(home, run = execFileSync) {
+  const keychain = join(home, "Library", "Keychains", "login.keychain-db");
+  const security = (...args) => run("security", args, {
+    env: { ...process.env, HOME: home }, encoding: "utf8", timeout: 30_000,
+  });
+  const isDefault = () => security("default-keychain", "-d", "user").trim().replace(/^"|"$/g, "") === keychain;
+  security("create-keychain", "-p", "", keychain);
+  security("unlock-keychain", "-p", "", keychain);
+  // No timeout and no lock on sleep: it stays open for the whole launch.
+  security("set-keychain-settings", keychain);
+  if (!isDefault()) security("default-keychain", "-d", "user", "-s", keychain);
+  if (!isDefault()) throw new Error(`The isolated HOME must resolve its own login keychain, ${keychain}.`);
+  return keychain;
+}
+
 export async function runApp(executable, args, options) {
   const log = createWriteStream(options.logPath);
   const child = spawn(executable, args, { cwd: options.cwd, env: options.env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
@@ -105,6 +124,7 @@ async function main() {
   delete env.NODE_OPTIONS;
   let archive;
   if (process.platform === "darwin") {
+    macLoginKeychainPrepare(home);
     archive = resolve(dirname(executable), "..", "Resources", "app.asar");
   } else if (process.platform === "linux") {
     // Read the installed AppImage's metadata without launching another app.
@@ -136,9 +156,14 @@ async function main() {
     "--enable-automation",
     ...(process.platform === "linux" ? ["--disable-gpu"] : []),
   ];
-  await runApp(executable, args, {
-    cwd: profile, env, logPath: join(artifacts, "electron.log"),
-  });
+  const logPath = join(artifacts, "electron.log");
+  try {
+    await runApp(executable, args, { cwd: profile, env, logPath });
+  } catch (error) {
+    // The job log is readable without downloading the evidence artifact.
+    console.error(`--- ${logPath} ---\n${(await readFile(logPath, "utf8").catch(() => "")).slice(-20_000)}`);
+    throw error;
+  }
   const report = JSON.parse(await readFile(env.HAPPY_DESKTOP_SMOKE_REPORT, "utf8"));
   assertSmokeReport(report);
   const screenshot = await readFile(env.HAPPY_DESKTOP_SMOKE_SCREENSHOT);
