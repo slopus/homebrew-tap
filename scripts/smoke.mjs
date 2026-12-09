@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { createWriteStream } from "node:fs";
+import { createWriteStream, realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -35,13 +35,18 @@ export function macLoginKeychainPrepare(home, run = execFileSync) {
   const security = (...args) => run("security", args, {
     env: { ...process.env, HOME: home }, encoding: "utf8", timeout: 30_000,
   });
-  const isDefault = () => security("default-keychain", "-d", "user").trim().replace(/^"|"$/g, "") === keychain;
+  // macOS names a keychain by its real path: /var/folders is /private/var/folders.
+  const real = (path) => { try { return realpathSync(path); } catch { return path; } };
+  const own = join(real(home), "Library", "Keychains", "login.keychain-db");
+  const resolved = () => security("default-keychain", "-d", "user").trim().replace(/^"|"$/g, "");
   security("create-keychain", "-p", "", keychain);
   security("unlock-keychain", "-p", "", keychain);
   // No timeout and no lock on sleep: it stays open for the whole launch.
   security("set-keychain-settings", keychain);
-  if (!isDefault()) security("default-keychain", "-d", "user", "-s", keychain);
-  if (!isDefault()) throw new Error(`The isolated HOME must resolve its own login keychain, ${keychain}.`);
+  if (real(resolved()) !== own) security("default-keychain", "-d", "user", "-s", keychain);
+  const now = resolved();
+  if (real(now) !== own)
+    throw new Error(`The isolated HOME must resolve its own login keychain, ${keychain}; it resolves ${now || "none"}.`);
   return keychain;
 }
 
