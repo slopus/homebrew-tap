@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -71,7 +71,25 @@ test("an isolated macOS HOME gets its own unlocked login keychain", () => {
     ["default-keychain", "-d", "user", "-s", keychain],
     ["default-keychain", "-d", "user"],
   ]);
-  assert.throws(() => macLoginKeychainPrepare(home, () => '"/elsewhere.keychain-db"'), /own login keychain/);
+  assert.throws(() => macLoginKeychainPrepare(home, () => '"/elsewhere.keychain-db"'), /resolves \/elsewhere\.keychain-db/);
+});
+
+// macOS's temporary folders sit behind a symlink (/var is /private/var), and
+// the Keychain answers with the real path.
+test("a keychain named by its real path is the isolated HOME's own", async () => {
+  const root = await mkdtemp(join(tmpdir(), "happy-keychain-link-"));
+  try {
+    await mkdir(join(root, "private", "home", "Library", "Keychains"), { recursive: true });
+    await symlink(join(root, "private"), join(root, "var"));
+    const home = join(root, "var", "home");
+    const answer = `"${join(await realpath(root), "private", "home", "Library", "Keychains", "login.keychain-db")}"`;
+    const calls = [];
+    const run = (_file, args) => { calls.push(args[0]); return args[0] === "default-keychain" ? answer : ""; };
+    assert.equal(macLoginKeychainPrepare(home, run), join(home, "Library", "Keychains", "login.keychain-db"));
+    assert.equal(calls.filter((call) => call === "default-keychain").length, 2);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 // What the app's safeStorage does before its first window: find or add a
@@ -87,7 +105,7 @@ test("the app's keychain key can be kept under the isolated HOME", { skip: proce
     assert.throws(add);
     const keychain = macLoginKeychainPrepare(home);
     add();
-    assert.match(security("find-generic-password", "-s", "Happy Safe Storage", "-a", "Happy"), new RegExp(keychain.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    assert.ok(security("find-generic-password", "-s", "Happy Safe Storage", "-a", "Happy").includes(await realpath(keychain)));
   } finally {
     try { execFileSync("security", ["delete-keychain", join(home, "Library", "Keychains", "login.keychain-db")], { env: { ...process.env, HOME: home }, stdio: "ignore" }); } catch {}
     await rm(home, { recursive: true, force: true });
