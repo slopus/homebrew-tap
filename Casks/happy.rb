@@ -1,11 +1,11 @@
 cask "happy" do
   arch arm: "arm64", intel: "x64"
 
-  version "2026.12.4"
-  sha256 arm:          "55f937cda1038547713fa24b73364d16ca93e30000d0d01858e15bb6c27f7b8a",
-         intel:        "bd9ad17c8d3e6a738917dc03ad9bb9ce6ca082ff46f40d59ad63c2612641afb7",
-         arm64_linux:  "00f1026b9833bf78c12513103ce5dbe5c8ba865885fce613c12fe53003200d98",
-         x86_64_linux: "13067ac296393a2c3d4fd20060339e2ccfd5bd94fb928ea2d9594a8b33da8b2f"
+  version "2026.12.5"
+  sha256 arm:          "2e54676ff0fa248c3ddace2bbc985db1bd428230bd55c7e6f7c16775a06696e9",
+         intel:        "6ae291182dd6299df0318a2fd7dc6f866d68a703b943651de10d97d118fe9841",
+         arm64_linux:  "5412b19f5be597d0a1d6f9c7556efa3afd8ef5d8595ef24c5a8a4e0c26eee0b1",
+         x86_64_linux: "d63968bcc74b88519ea4278f0365142ec5d474d022b3caa48053324a43c87b51"
 
   on_macos do
     url "https://github.com/slopus/happy-desktop/releases/download/v#{version}/Happy-#{version}-#{arch}.dmg"
