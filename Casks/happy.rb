@@ -26,6 +26,8 @@ cask "happy" do
   on_linux do
     url "https://github.com/slopus/happy-desktop/releases/download/v#{version}/Happy-#{version}-#{arch}.AppImage"
 
+    auto_updates true
+
     app_image "Happy-#{version}-#{arch}.AppImage", target: "Happy.AppImage"
     binary "Happy-#{version}-#{arch}.AppImage", target: "happy-desktop"
 
